@@ -1,0 +1,84 @@
+package [[ base_package ]].domain.exampleitems;
+
+import [[ base_package ]].domain.common.AggregateRoot;
+import [[ base_package ]].domain.common.Ids;
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.common.Timestamps;
+
+import java.time.Instant;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+
+/**
+ * Example aggregate. State changes only through methods that enforce the rules (no setters, no public
+ * constructors: checked by the architecture tests). Time is passed in (never read from the clock).
+ */
+public final class ExampleItem extends AggregateRoot {
+    public static final int NAME_MAX_LENGTH = 200;
+
+    private final UUID id;
+    private final String name;
+    private final Instant createdAt;
+    private ExampleItemStatus status;
+    private @Nullable Instant completedAt;
+
+    private ExampleItem(
+            UUID id, String name, ExampleItemStatus status, Instant createdAt, @Nullable Instant completedAt) {
+        this.id = id;
+        this.name = name;
+        this.status = status;
+        this.createdAt = createdAt;
+        this.completedAt = completedAt;
+    }
+
+    public static Result<ExampleItem> create(String name, Instant now) {
+        var trimmed = name.strip();
+        if (trimmed.isEmpty()) {
+            return Result.failure(ExampleItemErrors.NAME_REQUIRED);
+        }
+        if (trimmed.length() > NAME_MAX_LENGTH) {
+            return Result.failure(ExampleItemErrors.NAME_TOO_LONG);
+        }
+        var createdAt = Timestamps.normalize(now);
+        var item = new ExampleItem(Ids.newId(createdAt), trimmed, ExampleItemStatus.NEW, createdAt, null);
+        item.addDomainEvent(new ExampleItemCreated(item.id, item.name, createdAt));
+        return Result.success(item);
+    }
+
+    /** Rebuilds an item from storage: no rules, no events. Only persistence adapters call this. */
+    public static ExampleItem restore(
+            UUID id, String name, ExampleItemStatus status, Instant createdAt, @Nullable Instant completedAt) {
+        return new ExampleItem(id, name, status, createdAt, completedAt);
+    }
+
+    public Result<ExampleItem> complete(Instant now) {
+        if (status == ExampleItemStatus.DONE) {
+            return Result.failure(ExampleItemErrors.ALREADY_DONE);
+        }
+        var doneAt = Timestamps.normalize(now);
+        status = ExampleItemStatus.DONE;
+        completedAt = doneAt;
+        addDomainEvent(new ExampleItemCompleted(id, doneAt));
+        return Result.success(this);
+    }
+
+    public UUID id() {
+        return id;
+    }
+
+    public String name() {
+        return name;
+    }
+
+    public ExampleItemStatus status() {
+        return status;
+    }
+
+    public Instant createdAt() {
+        return createdAt;
+    }
+
+    public @Nullable Instant completedAt() {
+        return completedAt;
+    }
+}

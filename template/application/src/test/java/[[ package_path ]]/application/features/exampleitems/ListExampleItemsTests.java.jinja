@@ -1,0 +1,24 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+
+class ListExampleItemsTests {
+    @Test
+    void returnsNewestFirst() {
+        var repository = new InMemoryExampleItemRepository();
+        var older = ((Result.Success<ExampleItem>) ExampleItem.create("Starszy", Instant.EPOCH)).value();
+        var newer = ((Result.Success<ExampleItem>) ExampleItem.create("Nowszy", Instant.EPOCH.plusSeconds(60))).value();
+        repository.save(older);
+        repository.save(newer);
+
+        var items = new ListExampleItems.Handler(repository).handle(new ListExampleItems.Query());
+
+        assertThat(items).containsExactly(newer, older);
+    }
+}

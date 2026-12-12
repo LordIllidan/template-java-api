@@ -1,0 +1,13 @@
+package [[ base_package ]].infrastructure.outbox;
+
+import java.time.Duration;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
+/** Bound from {@code app.outbox.*}. */
+@ConfigurationProperties("app.outbox")
+public record OutboxProperties(
+        @DefaultValue("true") boolean enabled,
+        @DefaultValue("2s") Duration pollInterval,
+        @DefaultValue("50") int batchSize,
+        @DefaultValue("10") int maxAttempts) {}

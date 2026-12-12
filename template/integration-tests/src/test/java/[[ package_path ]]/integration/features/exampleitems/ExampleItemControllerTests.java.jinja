@@ -1,0 +1,153 @@
+package [[ base_package ]].integration.features.exampleitems;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+
+import [[ base_package ]].api.features.exampleitems.ExampleItemScopes;
+import [[ base_package ]].integration.IntegrationTest;
+
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.JwtRequestPostProcessor;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Contract-level tests: status codes, headers, problem details, persistence round trip. */
+@IntegrationTest
+class ExampleItemControllerTests {
+    private static final String PATH = "/api/example-items";
+
+    @Autowired
+    private MockMvcTester mvc;
+
+    @Autowired
+    private JsonMapper json;
+
+    @Test
+    void create_returnsCreatedWithLocation_andItemCanBeRead() {
+        var created = create("Pierwszy");
+
+        assertThat(created).hasStatus(HttpStatus.CREATED);
+        var body = body(created);
+        assertThat(body.get("status").asString()).isEqualTo("new");
+        var location = created.getResponse().getHeader("Location");
+        assertThat(location).isEqualTo(PATH + "/" + body.get("id").asString());
+
+        var read = mvc.get().uri(location).with(caller(ExampleItemScopes.READ)).exchange();
+        assertThat(read).hasStatusOk();
+        assertThat(body(read)).isEqualTo(body);
+    }
+
+    @Test
+    void list_containsCreatedItem() {
+        var id = body(create("Do listy")).get("id").asString();
+
+        var list = mvc.get().uri(PATH).with(caller(ExampleItemScopes.READ)).exchange();
+
+        assertThat(list).hasStatusOk();
+        assertThat(body(list).valueStream().map(item -> item.get("id").asString()))
+                .contains(id);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{}", "{\"name\":\"   \"}", "{\"name\":null}"})
+    void create_invalidBody_returnsValidationProblemWithFieldErrors(String content) {
+        var response = mvc.post()
+                .uri(PATH)
+                .with(caller(ExampleItemScopes.WRITE))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(content)
+                .exchange();
+
+        var problem = expectProblem(response, HttpStatus.BAD_REQUEST);
+        assertThat(problem.get("errors").has("name")).isTrue();
+    }
+
+    @Test
+    void get_unknownId_returnsNotFoundProblem() {
+        var response = mvc.get()
+                .uri(PATH + "/" + new UUID(0, 1))
+                .with(caller(ExampleItemScopes.READ))
+                .exchange();
+
+        assertThat(expectProblem(response, HttpStatus.NOT_FOUND).get("code").asString())
+                .isEqualTo("example_item.not_found");
+    }
+
+    @Test
+    void complete_twice_returnsConflictProblem() {
+        var id = body(create("Do zrobienia")).get("id").asString();
+
+        assertThat(completeItem(id)).hasStatus(HttpStatus.NO_CONTENT);
+        var second = completeItem(id);
+
+        assertThat(expectProblem(second, HttpStatus.CONFLICT).get("code").asString())
+                .isEqualTo("example_item.already_done");
+    }
+
+    @Test
+    void anonymousCaller_isRejected() {
+        assertThat(mvc.get().uri(PATH).exchange()).hasStatus(HttpStatus.UNAUTHORIZED);
+    }
+
+    @Test
+    void callerWithoutWriteScope_canReadButNotCreate() {
+        assertThat(mvc.get().uri(PATH).with(caller(ExampleItemScopes.READ)).exchange())
+                .hasStatusOk();
+
+        var response = mvc.post()
+                .uri(PATH)
+                .with(caller(ExampleItemScopes.READ))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Nie wolno\"}")
+                .exchange();
+
+        expectProblem(response, HttpStatus.FORBIDDEN);
+    }
+
+    private MvcTestResult create(String name) {
+        return mvc.post()
+                .uri(PATH)
+                .with(caller(ExampleItemScopes.WRITE))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(json.writeValueAsString(java.util.Map.of("name", name)))
+                .exchange();
+    }
+
+    private MvcTestResult completeItem(String id) {
+        return mvc.post()
+                .uri(PATH + "/" + id + "/complete")
+                .with(caller(ExampleItemScopes.WRITE))
+                .exchange();
+    }
+
+    private static JwtRequestPostProcessor caller(String... scopes) {
+        return jwt().authorities(java.util.Arrays.stream(scopes)
+                .<GrantedAuthority>map(scope -> new SimpleGrantedAuthority("SCOPE_" + scope))
+                .toList());
+    }
+
+    private JsonNode body(MvcTestResult result) {
+        return json.readTree(result.getResponse().getContentAsByteArray());
+    }
+
+    private JsonNode expectProblem(MvcTestResult response, HttpStatus status) {
+        assertThat(response).hasStatus(status);
+        assertThat(response.getResponse().getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+        var problem = body(response);
+        assertThat(problem.get("status").asInt()).isEqualTo(status.value());
+        assertThat(problem.has("traceId"))
+                .as("problem details carry the trace id for support")
+                .isTrue();
+        return problem;
+    }
+}

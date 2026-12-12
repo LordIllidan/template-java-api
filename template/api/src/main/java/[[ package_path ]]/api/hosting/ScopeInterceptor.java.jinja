@@ -1,0 +1,32 @@
+package [[ base_package ]].api.hosting;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+/** Rejects calls without the scope declared by {@link RequireScope} (403 problem details). */
+final class ScopeInterceptor implements HandlerInterceptor {
+
+    @Override
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+        if (handler instanceof HandlerMethod method) {
+            var required = method.getMethodAnnotation(RequireScope.class);
+            if (required != null && !hasScope(required.value())) {
+                throw new AccessDeniedException("Missing scope " + required.value());
+            }
+        }
+        return true;
+    }
+
+    private static boolean hasScope(String scope) {
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        return authentication != null
+                && authentication.getAuthorities().stream()
+                        .map(GrantedAuthority::getAuthority)
+                        .anyMatch(("SCOPE_" + scope)::equals);
+    }
+}

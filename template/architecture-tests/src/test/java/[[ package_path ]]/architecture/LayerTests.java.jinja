@@ -1,0 +1,80 @@
+package [[ base_package ]].architecture;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+import static com.tngtech.archunit.library.dependencies.SlicesRuleDefinition.slices;
+
+import org.junit.jupiter.api.Test;
+
+/**
+ * Dependency direction (ARCHITECTURE.md): api -> application -> domain; infrastructure -> application.
+ * Gradle module dependencies already prevent the worst cases; these rules also cover frameworks.
+ */
+class LayerTests {
+
+    @Test
+    void domain_dependsOnlyOnTheJdk() {
+        classes()
+                .that()
+                .resideInAPackage(Layers.DOMAIN + "..")
+                .should()
+                .onlyDependOnClassesThat()
+                .resideInAnyPackage(Layers.DOMAIN + "..", "java..", "org.jspecify..")
+                .because("the domain is pure business logic: move I/O to infrastructure behind a port")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void application_dependsOnlyOnDomainAndTheJdk() {
+        classes()
+                .that()
+                .resideInAPackage(Layers.APPLICATION + "..")
+                .should()
+                .onlyDependOnClassesThat()
+                .resideInAnyPackage(Layers.APPLICATION + "..", Layers.DOMAIN + "..", "java..", "org.jspecify..")
+                .because("use cases talk to the outside through ports (interfaces) implemented in infrastructure")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void infrastructure_doesNotKnowHttp() {
+        noClasses()
+                .that()
+                .resideInAPackage(Layers.INFRASTRUCTURE + "..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(Layers.API + "..", "org.springframework.web..", "jakarta.servlet..")
+                .because("adapters must not know about HTTP; map in the api layer")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void apiFeatures_useHandlersNotInfrastructure() {
+        noClasses()
+                .that()
+                .resideInAPackage(Layers.API + ".features..")
+                .should()
+                .dependOnClassesThat()
+                .resideInAnyPackage(Layers.INFRASTRUCTURE + "..", "org.springframework.jdbc..", "java.sql..")
+                .because("controllers call one application handler; data access belongs to infrastructure")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void features_doNotDependOnEachOther() {
+        slices().matching(Layers.APPLICATION + ".features.(*)..")
+                .should()
+                .notDependOnEachOther()
+                .because("features are independent slices: share via domain or an application port")
+                .check(Layers.CLASSES);
+        slices().matching(Layers.API + ".features.(*)..")
+                .should()
+                .notDependOnEachOther()
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void noCycles() {
+        slices().matching(Layers.ROOT + ".(**)").should().beFreeOfCycles().check(Layers.CLASSES);
+    }
+}

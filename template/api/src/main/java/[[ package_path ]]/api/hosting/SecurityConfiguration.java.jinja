@@ -1,0 +1,30 @@
+package [[ base_package ]].api.hosting;
+
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.web.SecurityFilterChain;
+
+/**
+ * Secure by default: every request needs a valid bearer token (issuer/audience from
+ * spring.security.oauth2.resourceserver.jwt.*), except health checks and the OpenAPI document.
+ */
+@Configuration(proxyBeanMethods = false)
+public class SecurityConfiguration {
+
+    @Bean
+    SecurityFilterChain api(HttpSecurity http) {
+        http.authorizeHttpRequests(requests -> requests.requestMatchers("/healthz/**", "/v3/api-docs/**")
+                        .permitAll()
+                        .anyRequest()
+                        .authenticated())
+                .oauth2ResourceServer(server -> server.jwt(Customizer.withDefaults()))
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                // Stateless bearer-token API: no cookies, so no CSRF surface. The BFF protects the browser session.
+                .csrf(csrf -> csrf.disable()); // nosemgrep:
+        // java.spring.security.audit.spring-csrf-disabled.spring-csrf-disabled
+        return http.build();
+    }
+}

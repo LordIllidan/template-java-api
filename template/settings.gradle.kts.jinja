@@ -1,0 +1,14 @@
+pluginManagement { includeBuild("build-logic") }
+
+dependencyResolutionManagement {
+    // Only Maven Central: one explicit source (no dependency confusion through other repositories).
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
+    repositories { mavenCentral() }
+}
+
+plugins { id("org.gradle.toolchains.foojay-resolver-convention") version "1.0.0" }
+
+rootProject.name = "[[ project_name ]]"
+
+// Layers (ARCHITECTURE.md): dependencies point inwards; Gradle rejects any other direction.
+include("domain", "application", "infrastructure", "api", "integration-tests", "architecture-tests", "coverage")

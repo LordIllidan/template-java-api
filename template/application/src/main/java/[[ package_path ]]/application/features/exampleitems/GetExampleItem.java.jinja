@@ -1,0 +1,28 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+import [[ base_package ]].domain.exampleitems.ExampleItemErrors;
+
+import java.util.UUID;
+
+/** Use case: read one item. */
+public final class GetExampleItem {
+    private GetExampleItem() {}
+
+    public record Query(UUID id) {}
+
+    public static final class Handler {
+        private final ExampleItemRepository items;
+
+        public Handler(ExampleItemRepository items) {
+            this.items = items;
+        }
+
+        public Result<ExampleItem> handle(Query query) {
+            return items.find(query.id())
+                    .map(Result::success)
+                    .orElseGet(() -> Result.failure(ExampleItemErrors.notFound(query.id())));
+        }
+    }
+}

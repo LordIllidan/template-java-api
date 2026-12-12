@@ -1,0 +1,65 @@
+# Configuration. Secrets come from the environment (never commit them). Local values: application-local.yaml.
+spring:
+  application:
+    name: [[ project_name ]]
+  threads:
+    virtual:
+      enabled: true
+  datasource:
+    url: ${DATABASE_URL:jdbc:postgresql://localhost:5432/[[ db_name ]]}
+    username: ${DATABASE_USER:app}
+    password: ${DATABASE_PASSWORD:}
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # Tokens come from the identity provider via the gateway.
+          issuer-uri: ${AUTH_ISSUER_URI:http://localhost:8180/realms/dev}
+          audiences: ${AUTH_AUDIENCE:[[ project_name ]]}
+
+server:
+  port: ${PORT:[[ http_port ]]}
+  shutdown: graceful
+
+management:
+  endpoints:
+    web:
+      base-path: /
+      path-mapping:
+        health: healthz
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        # Liveness: the process answers. Readiness: dependencies (database) answer.
+        live:
+          include: livenessState
+        ready:
+          include: readinessState,db
+  # OpenTelemetry: traces and logs are exported via OTLP when OTEL_EXPORTER_OTLP_ENDPOINT is set (Spring Boot
+  # maps the standard OTEL_* environment variables). Metrics need the explicit switch below.
+  tracing:
+    sampling:
+      probability: 1.0
+  otlp:
+    metrics:
+      export:
+        enabled: ${OTLP_METRICS_ENABLED:false}
+        url: ${OTEL_EXPORTER_OTLP_ENDPOINT:http://localhost:4318}/v1/metrics
+  opentelemetry:
+    resource-attributes:
+      service.name: [[ project_name ]]
+
+springdoc:
+  override-with-generic-response: false
+  default-produces-media-type: application/json
+
+app:
+  outbox:
+    enabled: true
+    poll-interval: 2s
+    batch-size: 50
+    max-attempts: 10

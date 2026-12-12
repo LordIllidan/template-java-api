@@ -1,0 +1,20 @@
+package [[ base_package ]].architecture;
+
+import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.importer.ClassFileImporter;
+import com.tngtech.archunit.core.importer.ImportOption;
+
+/** Imported production classes and package names shared by all architecture tests. */
+final class Layers {
+    static final String ROOT = "[[ base_package ]]";
+    static final String DOMAIN = ROOT + ".domain";
+    static final String APPLICATION = ROOT + ".application";
+    static final String INFRASTRUCTURE = ROOT + ".infrastructure";
+    static final String API = ROOT + ".api";
+
+    static final JavaClasses CLASSES = new ClassFileImporter()
+            .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
+            .importPackages(ROOT);
+
+    private Layers() {}
+}

@@ -1,0 +1,27 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import java.util.Comparator;
+import java.util.List;
+
+/** Use case: list all items, newest first. */
+public final class ListExampleItems {
+    private ListExampleItems() {}
+
+    public record Query() {}
+
+    public static final class Handler {
+        private final ExampleItemRepository items;
+
+        public Handler(ExampleItemRepository items) {
+            this.items = items;
+        }
+
+        public List<ExampleItem> handle(Query query) {
+            return items.list().stream()
+                    .sorted(Comparator.comparing(ExampleItem::createdAt).reversed())
+                    .toList();
+        }
+    }
+}

@@ -1,0 +1,42 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import [[ base_package ]].application.common.UnitOfWork;
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+import [[ base_package ]].domain.exampleitems.ExampleItemErrors;
+
+import java.time.Clock;
+import java.util.UUID;
+
+/** Use case: mark an item as done. */
+public final class CompleteExampleItem {
+    private CompleteExampleItem() {}
+
+    public record Command(UUID id) {}
+
+    public static final class Handler {
+        private final ExampleItemRepository items;
+        private final UnitOfWork unitOfWork;
+        private final Clock clock;
+
+        public Handler(ExampleItemRepository items, UnitOfWork unitOfWork, Clock clock) {
+            this.items = items;
+            this.unitOfWork = unitOfWork;
+            this.clock = clock;
+        }
+
+        public Result<ExampleItem> handle(Command command) {
+            return unitOfWork.inTransaction(() -> {
+                var found = items.find(command.id());
+                if (found.isEmpty()) {
+                    return Result.failure(ExampleItemErrors.notFound(command.id()));
+                }
+                var completed = found.get().complete(clock.instant());
+                if (completed instanceof Result.Success<ExampleItem>(var item)) {
+                    items.save(item);
+                }
+                return completed;
+            });
+        }
+    }
+}

@@ -1,0 +1,99 @@
+package [[ base_package ]].api.hosting;
+
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.context.request.WebRequest;
+import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
+
+/**
+ * One mapping for all errors: RFC 9457 problem details with {@code traceId}; domain errors add a stable
+ * {@code code}; validation errors list field {@code errors}. Never exposes exception messages or stack traces.
+ */
+@RestControllerAdvice
+public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
+    private static final Logger LOG = LoggerFactory.getLogger(ProblemDetailsAdvice.class);
+
+    @ExceptionHandler(DomainErrorException.class)
+    ResponseEntity<ProblemDetail> domainError(DomainErrorException exception, HttpServletRequest request) {
+        var error = exception.error();
+        var status = switch (error.kind()) {
+            case VALIDATION -> HttpStatus.BAD_REQUEST;
+            case NOT_FOUND -> HttpStatus.NOT_FOUND;
+            case CONFLICT -> HttpStatus.CONFLICT;
+        };
+        var problem = ProblemDetail.forStatus(status);
+        problem.setTitle(error.message());
+        problem.setProperty("code", error.code());
+        return respond(problem, request);
+    }
+
+    @ExceptionHandler(AccessDeniedException.class)
+    ResponseEntity<ProblemDetail> forbidden(HttpServletRequest request) {
+        var problem = ProblemDetail.forStatus(HttpStatus.FORBIDDEN);
+        problem.setTitle("Forbidden");
+        return respond(problem, request);
+    }
+
+    @ExceptionHandler(Exception.class)
+    ResponseEntity<ProblemDetail> unexpected(Exception exception, HttpServletRequest request) {
+        LOG.error("Unhandled exception", exception);
+        var problem = ProblemDetail.forStatus(HttpStatus.INTERNAL_SERVER_ERROR);
+        problem.setTitle("Unexpected error");
+        return respond(problem, request);
+    }
+
+    @Override
+    protected @Nullable ResponseEntity<Object> handleMethodArgumentNotValid(
+            MethodArgumentNotValidException exception, HttpHeaders headers, HttpStatusCode status, WebRequest request) {
+        Map<String, List<String>> errors = new TreeMap<>();
+        exception
+                .getBindingResult()
+                .getFieldErrors()
+                .forEach(error -> errors.computeIfAbsent(error.getField(), field -> new java.util.ArrayList<>())
+                        .add(String.valueOf(error.getDefaultMessage())));
+        var problem = ProblemDetail.forStatus(HttpStatus.BAD_REQUEST);
+        problem.setTitle("One or more validation errors occurred.");
+        problem.setProperty("errors", errors);
+        return handleExceptionInternal(exception, problem, headers, HttpStatus.BAD_REQUEST, request);
+    }
+
+    @Override
+    protected @Nullable ResponseEntity<Object> handleExceptionInternal(
+            Exception exception,
+            @Nullable Object body,
+            HttpHeaders headers,
+            HttpStatusCode statusCode,
+            WebRequest request) {
+        if (body instanceof ProblemDetail problem && request instanceof ServletWebRequest servlet) {
+            problem.setProperty("traceId", traceId(servlet.getRequest()));
+        }
+        return super.handleExceptionInternal(exception, body, headers, statusCode, request);
+    }
+
+    private static ResponseEntity<ProblemDetail> respond(ProblemDetail problem, HttpServletRequest request) {
+        problem.setProperty("traceId", traceId(request));
+        return ResponseEntity.status(problem.getStatus()).body(problem);
+    }
+
+    /** OpenTelemetry trace id when tracing is active, otherwise the container's request id. */
+    private static String traceId(HttpServletRequest request) {
+        var traceId = MDC.get("traceId");
+        return traceId == null || traceId.isBlank() ? request.getRequestId() : traceId;
+    }
+}

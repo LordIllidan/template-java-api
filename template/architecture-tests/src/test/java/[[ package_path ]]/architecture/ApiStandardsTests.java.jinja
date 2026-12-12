@@ -1,0 +1,179 @@
+package [[ base_package ]].architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * HTTP API standards, checked on the generated contract docs/api/openapi.json.
+ * Rules and rationale: docs/references/api-standards.md. A failing rule names the operation and the fix.
+ */
+@Order(2)
+class ApiStandardsTests {
+    private static final Set<String> METHODS = Set.of("get", "put", "post", "delete", "patch");
+    private static final List<String> STANDARD_PROBLEMS = List.of("401", "403", "500");
+    private static final Pattern PATH =
+            Pattern.compile("^/api(/[a-z]+(-[a-z]+)*(/[{][a-z][A-Za-z0-9]*[}](/[a-z]+(-[a-z]+)*)?)?)+$");
+    private static final Pattern OPERATION_ID = Pattern.compile("^[A-Z][A-Za-z0-9]+$");
+    private static final Pattern CAMEL_CASE = Pattern.compile("^[a-z][A-Za-z0-9]*$");
+    private static final String PROBLEM_JSON = "application/problem+json";
+
+    private static JsonNode document = JsonMapper.builder().build().missingNode();
+
+    record Op(String path, String method, JsonNode operation) {
+        String name() {
+            return method.toUpperCase(java.util.Locale.ROOT) + " " + path;
+        }
+    }
+
+    @BeforeAll
+    static void load() throws IOException {
+        document = JsonMapper.builder().build().readTree(Files.readString(OpenApiDocumentTests.DOCUMENT));
+    }
+
+    static List<Op> operations() {
+        var ops = new ArrayList<Op>();
+        for (Map.Entry<String, JsonNode> path : document.get("paths").properties()) {
+            for (Map.Entry<String, JsonNode> method : path.getValue().properties()) {
+                if (METHODS.contains(method.getKey())) {
+                    ops.add(new Op(path.getKey(), method.getKey(), method.getValue()));
+                }
+            }
+        }
+        return ops;
+    }
+
+    @Test
+    void paths_areKebabCaseUnderApi() {
+        var bad = document.get("paths").propertyNames().stream()
+                .filter(p -> !PATH.matcher(p).matches())
+                .toList();
+        assertThat(bad)
+                .as("paths look like /api/<plural-noun>[/{id}[/<action>]]: kebab-case nouns, camelCase params")
+                .isEmpty();
+    }
+
+    @Test
+    void operations_areNamedSummarizedAndTagged() {
+        var problems = operations().stream()
+                .filter(op -> !OPERATION_ID
+                                .matcher(op.operation().path("operationId").asString(""))
+                                .matches()
+                        || op.operation().path("summary").asString("").isBlank()
+                        || op.operation().path("tags").size() != 1)
+                .map(Op::name)
+                .toList();
+        assertThat(problems)
+                .as("every endpoint needs @Operation(operationId = \"VerbNoun\", summary = ...) and one @Tag")
+                .isEmpty();
+        var ids = operations().stream()
+                .map(op -> op.operation().path("operationId").asString(""))
+                .toList();
+        assertThat(new HashSet<>(ids)).hasSameSizeAs(ids);
+    }
+
+    @Test
+    void errors_areProblemDetails() {
+        var problems = new ArrayList<String>();
+        for (var op : operations()) {
+            var responses = op.operation().get("responses");
+            STANDARD_PROBLEMS.stream()
+                    .filter(code -> !responses.has(code))
+                    .forEach(code -> problems.add(op.name() + ": missing " + code));
+            if (op.path().contains("{") && !responses.has("404")) {
+                problems.add(op.name() + ": has a path parameter but does not document 404");
+            }
+            if (op.operation().has("requestBody") && !responses.has("400")) {
+                problems.add(op.name() + ": has a body but does not document 400");
+            }
+            for (Map.Entry<String, JsonNode> response : responses.properties()) {
+                var types = response.getValue().path("content").propertyNames();
+                var isError =
+                        response.getKey().startsWith("4") || response.getKey().startsWith("5");
+                if (isError && !(types.size() == 1 && types.contains(PROBLEM_JSON))) {
+                    problems.add(op.name() + ": " + response.getKey() + " must be " + PROBLEM_JSON);
+                }
+                if (!isError && types.stream().anyMatch(t -> !t.equals("application/json"))) {
+                    problems.add(op.name() + ": " + response.getKey() + " must be application/json");
+                }
+            }
+        }
+        assertThat(problems).as("errors follow RFC 9457 problem details").isEmpty();
+    }
+
+    @Test
+    void methods_haveConsistentSemantics() {
+        var problems = new ArrayList<String>();
+        for (var op : operations()) {
+            var responses = op.operation().get("responses");
+            if (op.method().equals("get") && op.operation().has("requestBody")) {
+                problems.add(op.name() + ": GET must not have a body");
+            }
+            if (op.method().equals("post") && !op.path().contains("{") && !responses.has("201")) {
+                problems.add(op.name() + ": POST to a collection creates: @ResponseStatus(CREATED) + Location");
+            }
+            if (op.method().equals("delete") && !responses.has("204")) {
+                problems.add(op.name() + ": DELETE returns 204 No Content");
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    @Test
+    void schemas_areContractsWithCamelCaseProperties() {
+        var problems = new ArrayList<String>();
+        for (Map.Entry<String, JsonNode> schema :
+                document.path("components").path("schemas").properties()) {
+            var name = schema.getKey();
+            var body = schema.getValue();
+            var isEnum = body.has("enum");
+            if (!isEnum && !name.equals("ProblemDetail") && !name.endsWith("Request") && !name.endsWith("Response")) {
+                problems.add(name + ": expose only *Request / *Response records, never domain types");
+            }
+            for (var property : body.path("properties").propertyNames()) {
+                if (!CAMEL_CASE.matcher(property).matches()) {
+                    problems.add(name + "." + property + ": camelCase");
+                }
+                for (var value : body.path("properties").path(property).path("enum")) {
+                    if (!CAMEL_CASE.matcher(value.asString("")).matches()) {
+                        problems.add(name + "." + property + ": enum values must be camelCase strings");
+                    }
+                }
+            }
+        }
+        assertThat(problems).isEmpty();
+    }
+
+    @Test
+    void operations_requireAScope() {
+        var problems = operations().stream()
+                .filter(op ->
+                        op.operation().path("security").path(0).path("Bearer").isEmpty())
+                .map(Op::name)
+                .toList();
+        assertThat(problems)
+                .as("every business endpoint has @RequireScope(<Feature>Scopes.READ|WRITE)")
+                .isEmpty();
+    }
+
+    @Test
+    void api_requiresBearerAuthentication() {
+        assertThat(document.path("components").path("securitySchemes").has("Bearer"))
+                .isTrue();
+        assertThat(document.path("security").isEmpty())
+                .as("anonymous endpoints are opt-in")
+                .isFalse();
+    }
+}

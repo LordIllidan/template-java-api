@@ -1,0 +1,31 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+import [[ base_package ]].domain.exampleitems.ExampleItemErrors;
+
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class GetExampleItemTests {
+    private final InMemoryExampleItemRepository repository = new InMemoryExampleItemRepository();
+    private final GetExampleItem.Handler handler = new GetExampleItem.Handler(repository);
+
+    @Test
+    void returnsExistingItem() {
+        var item = ((Result.Success<ExampleItem>) ExampleItem.create("Pierwszy", Instant.EPOCH)).value();
+        repository.save(item);
+
+        assertThat(handler.handle(new GetExampleItem.Query(item.id()))).isEqualTo(Result.success(item));
+    }
+
+    @Test
+    void unknownId_returnsNotFound() {
+        var id = new UUID(0, 1);
+        assertThat(handler.handle(new GetExampleItem.Query(id)))
+                .isEqualTo(Result.failure(ExampleItemErrors.notFound(id)));
+    }
+}

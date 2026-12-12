@@ -1,0 +1,57 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import [[ base_package ]].domain.common.ErrorKind;
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+import [[ base_package ]].domain.exampleitems.ExampleItemErrors;
+import [[ base_package ]].domain.exampleitems.ExampleItemStatus;
+
+import java.time.Duration;
+import java.time.Instant;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+class CompleteExampleItemTests {
+    private final InMemoryExampleItemRepository repository = new InMemoryExampleItemRepository();
+    private final MutableClock clock = new MutableClock(Instant.parse("2026-01-15T10:00:00Z"));
+    private final CompleteExampleItem.Handler handler = new CompleteExampleItem.Handler(repository, repository, clock);
+
+    @Test
+    void marksItemDone() {
+        var item = seed();
+        clock.advance(Duration.ofHours(1));
+
+        var result = handler.handle(new CompleteExampleItem.Command(item.id()));
+
+        assertThat(result).isInstanceOf(Result.Success.class);
+        assertThat(item.status()).isEqualTo(ExampleItemStatus.DONE);
+        assertThat(item.completedAt()).isEqualTo(clock.instant());
+    }
+
+    @Test
+    void unknownId_returnsNotFound() {
+        var result = handler.handle(new CompleteExampleItem.Command(new UUID(0, 1)));
+
+        assertThat(result)
+                .isInstanceOfSatisfying(
+                        Result.Failure.class,
+                        failure -> assertThat(failure.error().kind()).isEqualTo(ErrorKind.NOT_FOUND));
+    }
+
+    @Test
+    void alreadyDone_returnsConflict() {
+        var item = seed();
+        handler.handle(new CompleteExampleItem.Command(item.id()));
+
+        assertThat(handler.handle(new CompleteExampleItem.Command(item.id())))
+                .isEqualTo(Result.failure(ExampleItemErrors.ALREADY_DONE));
+    }
+
+    private ExampleItem seed() {
+        var item = ((Result.Success<ExampleItem>) ExampleItem.create("Pierwszy", clock.instant())).value();
+        repository.save(item);
+        return item;
+    }
+}

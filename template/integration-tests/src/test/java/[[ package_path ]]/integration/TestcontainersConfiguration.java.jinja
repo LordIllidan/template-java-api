@@ -1,0 +1,20 @@
+package [[ base_package ]].integration;
+
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Bean;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import org.testcontainers.utility.DockerImageName;
+
+/** Throwaway PostgreSQL, same version as production (keep in sync with compose.yaml). One per test run. */
+@TestConfiguration(proxyBeanMethods = false)
+public class TestcontainersConfiguration {
+    private static final String IMAGE =
+            "postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58";
+
+    @Bean
+    @ServiceConnection
+    PostgreSQLContainer postgres() {
+        return new PostgreSQLContainer(DockerImageName.parse(IMAGE).asCompatibleSubstituteFor("postgres"));
+    }
+}

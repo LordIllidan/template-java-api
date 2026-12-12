@@ -1,0 +1,77 @@
+package [[ base_package ]].infrastructure.persistence;
+
+import [[ base_package ]].application.features.exampleitems.ExampleItemRepository;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+import [[ base_package ]].domain.exampleitems.ExampleItemStatus;
+import [[ base_package ]].infrastructure.outbox.OutboxWriter;
+
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+import org.springframework.jdbc.core.simple.JdbcClient;
+
+/** Plain SQL with named parameters (never string concatenation). Schema: resources/db/migration. */
+public final class JdbcExampleItemRepository implements ExampleItemRepository {
+    private static final String COLUMNS = "id, name, status, created_at, completed_at";
+
+    private final JdbcClient jdbc;
+    private final OutboxWriter outbox;
+
+    public JdbcExampleItemRepository(JdbcClient jdbc, OutboxWriter outbox) {
+        this.jdbc = jdbc;
+        this.outbox = outbox;
+    }
+
+    @Override
+    public Optional<ExampleItem> find(UUID id) {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM example_items WHERE id = :id")
+                .param("id", id)
+                .query(JdbcExampleItemRepository::map)
+                .optional();
+    }
+
+    @Override
+    public List<ExampleItem> list() {
+        return jdbc.sql("SELECT " + COLUMNS + " FROM example_items")
+                .query(JdbcExampleItemRepository::map)
+                .list();
+    }
+
+    @Override
+    public void save(ExampleItem item) {
+        jdbc.sql("""
+                        INSERT INTO example_items (id, name, status, created_at, completed_at)
+                        VALUES (:id, :name, :status, :createdAt, :completedAt)
+                        ON CONFLICT (id) DO UPDATE
+                        SET name = EXCLUDED.name, status = EXCLUDED.status, completed_at = EXCLUDED.completed_at
+                        """)
+                .param("id", item.id())
+                .param("name", item.name())
+                .param("status", item.status().name())
+                .param("createdAt", utc(item.createdAt()))
+                .param("completedAt", utc(item.completedAt()))
+                .update();
+        outbox.write(item.domainEvents());
+        item.clearDomainEvents();
+    }
+
+    private static ExampleItem map(ResultSet row, int rowNumber) throws SQLException {
+        var completedAt = row.getObject("completed_at", OffsetDateTime.class);
+        return ExampleItem.restore(
+                row.getObject("id", UUID.class),
+                row.getString("name"),
+                ExampleItemStatus.valueOf(row.getString("status")),
+                row.getObject("created_at", OffsetDateTime.class).toInstant(),
+                completedAt == null ? null : completedAt.toInstant());
+    }
+
+    static @Nullable OffsetDateTime utc(@Nullable Instant instant) {
+        return instant == null ? null : instant.atOffset(ZoneOffset.UTC);
+    }
+}

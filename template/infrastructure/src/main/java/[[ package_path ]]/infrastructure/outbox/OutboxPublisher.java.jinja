@@ -1,0 +1,9 @@
+package [[ base_package ]].infrastructure.outbox;
+
+/**
+ * Sends one outbox message to the message broker. Throwing marks the message as failed; it is retried on
+ * the next poll until {@code app.outbox.max-attempts}.
+ */
+public interface OutboxPublisher {
+    void publish(OutboxMessage message);
+}

@@ -1,0 +1,26 @@
+package [[ base_package ]].infrastructure.outbox;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.scheduling.annotation.Scheduled;
+
+/** Background loop: runs {@link OutboxProcessor} every {@code app.outbox.poll-interval}. */
+public final class OutboxDispatcher {
+    private static final Logger LOG = LoggerFactory.getLogger(OutboxDispatcher.class);
+
+    private final OutboxProcessor processor;
+
+    public OutboxDispatcher(OutboxProcessor processor) {
+        this.processor = processor;
+    }
+
+    @Scheduled(fixedDelayString = "${app.outbox.poll-interval:2s}")
+    public void dispatch() {
+        try {
+            processor.processBatch();
+        } catch (RuntimeException e) {
+            // E.g. database unavailable: keep the schedule alive and retry on the next tick.
+            LOG.error("Outbox batch failed; retrying on the next tick", e);
+        }
+    }
+}

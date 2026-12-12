@@ -1,0 +1,169 @@
+package [[ base_package ]].architecture;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.methods;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import [[ base_package ]].api.hosting.RequireScope;
+import [[ base_package ]].domain.common.AggregateRoot;
+import [[ base_package ]].domain.common.DomainEvent;
+
+import com.tngtech.archunit.core.domain.JavaClass;
+import com.tngtech.archunit.core.domain.JavaModifier;
+import java.lang.reflect.Modifier;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Code conventions the compiler cannot express. Each failure says how to fix it (ARCHITECTURE.md). */
+class ConventionTests {
+
+    static List<JavaClass> handlers() {
+        return Layers.CLASSES.stream()
+                .filter(c -> c.getPackageName().startsWith(Layers.APPLICATION + ".features."))
+                .filter(c -> c.getSimpleName().equals("Handler") && c.isNestedClass())
+                .toList();
+    }
+
+    @Test
+    void useCases_areFinalHoldersWithNestedFinalHandler() {
+        assertThat(handlers()).isNotEmpty();
+        for (var handler : handlers()) {
+            var useCase = handler.getEnclosingClass().orElseThrow();
+            assertThat(useCase.getModifiers())
+                    .as("%s: a use case is a final class holding Command/Query + Handler", useCase.getSimpleName())
+                    .contains(JavaModifier.FINAL);
+            assertThat(handler.getModifiers())
+                    .as("%s.Handler must be static final", useCase.getSimpleName())
+                    .contains(JavaModifier.FINAL, JavaModifier.STATIC);
+            assertThat(handler.getMethods().stream()
+                            .filter(m -> m.getName().equals("handle"))
+                            .filter(m -> m.getRawParameterTypes().size() == 1))
+                    .as("%s.Handler needs handle(Command|Query)", useCase.getSimpleName())
+                    .hasSize(1);
+        }
+    }
+
+    @Test
+    void aggregates_changeStateOnlyThroughMethods() {
+        classes()
+                .that()
+                .areAssignableTo(AggregateRoot.class)
+                .and()
+                .doNotHaveModifier(JavaModifier.ABSTRACT)
+                .should()
+                .haveOnlyPrivateConstructors()
+                .andShould()
+                .haveModifier(JavaModifier.FINAL)
+                .because("entities protect their invariants: static create(...) returning Result, no setters")
+                .check(Layers.CLASSES);
+        methods()
+                .that()
+                .areDeclaredInClassesThat()
+                .resideInAPackage(Layers.DOMAIN + "..")
+                .and()
+                .haveNameStartingWith("set")
+                .should()
+                .notBePublic()
+                .allowEmptyShould(true)
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void domainEvents_areRecordsInPastTense() {
+        classes()
+                .that()
+                .implement(DomainEvent.class)
+                .should()
+                .beRecords()
+                .andShould()
+                .haveSimpleNameEndingWith("ed")
+                .because("events are immutable facts: record <Entity><PastTenseVerb> (e.g. ItemCreated)")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void ports_haveExactlyOneInfrastructureAdapter() {
+        var adapters = Layers.CLASSES.stream()
+                .filter(c -> c.getPackageName().startsWith(Layers.INFRASTRUCTURE))
+                .filter(c -> !c.isInterface())
+                .toList();
+        var problems = Layers.CLASSES.stream()
+                .filter(c -> c.getPackageName().startsWith(Layers.APPLICATION) && c.isInterface())
+                .filter(port -> adapters.stream()
+                                .filter(a -> a.isAssignableTo(port.getName()))
+                                .count()
+                        != 1)
+                .map(JavaClass::getSimpleName)
+                .toList();
+        assertThat(problems)
+                .as("every port (interface in application) needs one adapter in infrastructure")
+                .isEmpty();
+    }
+
+    @Test
+    void infrastructureAdapters_areFinal() {
+        classes()
+                .that()
+                .resideInAPackage(Layers.INFRASTRUCTURE + "..")
+                .and()
+                .areNotInterfaces()
+                .and()
+                .areNotRecords()
+                .and()
+                .haveSimpleNameNotEndingWith("Configuration")
+                .should()
+                .haveModifier(JavaModifier.FINAL)
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void controllers_liveInApiFeatures_andEveryEndpointRequiresAScope() {
+        classes()
+                .that()
+                .areAnnotatedWith(RestController.class)
+                .should()
+                .resideInAPackage(Layers.API + ".features..")
+                .andShould()
+                .haveSimpleNameEndingWith("Controller")
+                .check(Layers.CLASSES);
+        methods()
+                .that()
+                .areAnnotatedWith(GetMapping.class)
+                .or()
+                .areAnnotatedWith(PostMapping.class)
+                .or()
+                .areAnnotatedWith(PutMapping.class)
+                .or()
+                .areAnnotatedWith(PatchMapping.class)
+                .or()
+                .areAnnotatedWith(DeleteMapping.class)
+                .should()
+                .beAnnotatedWith(RequireScope.class)
+                .because("every business endpoint declares @RequireScope(<Feature>Scopes.READ|WRITE)")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void apiContracts_arePublicRecords() {
+        var contracts = Layers.CLASSES.stream()
+                .filter(c -> c.getPackageName().startsWith(Layers.API + ".features."))
+                .filter(c -> c.getSimpleName().endsWith("Request")
+                        || c.getSimpleName().endsWith("Response"))
+                .toList();
+        assertThat(contracts).isNotEmpty();
+        assertThat(contracts)
+                .as("request/response contracts are public records")
+                .allSatisfy(c -> {
+                    assertThat(c.isRecord()).as(c.getSimpleName()).isTrue();
+                    assertThat(Modifier.isPublic(c.reflect().getModifiers()))
+                            .as(c.getSimpleName())
+                            .isTrue();
+                });
+    }
+}

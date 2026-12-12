@@ -1,0 +1,16 @@
+package [[ base_package ]].api;
+
+import [[ base_package ]].infrastructure.InfrastructureConfiguration;
+
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Import;
+
+/** Composition root. Cross-cutting setup lives in hosting/, endpoints in features/. */
+@SpringBootApplication
+@Import(InfrastructureConfiguration.class)
+public class Application {
+    public static void main(String[] args) {
+        SpringApplication.run(Application.class, args);
+    }
+}

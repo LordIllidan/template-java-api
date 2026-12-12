@@ -1,0 +1,62 @@
+# Architecture
+
+## Modules
+
+```text
+domain/              aggregates, value objects, <Entity>Errors, Result, domain events (JDK only)
+application/         features/<feature>/<UseCase>.java, ports (interfaces)              -> domain
+infrastructure/      JdbcClient adapters, Flyway migrations, outbox                       -> application
+api/                 Application (main), hosting/ (security, errors, OpenAPI, wiring),
+                     features/<feature>/ (controllers, request/response records)         -> application, infrastructure*
+integration-tests/   real HTTP pipeline (MockMvc) + PostgreSQL (Testcontainers)
+architecture-tests/  ArchUnit rules, conventions, banned APIs, OpenAPI generation + API standards
+coverage/            merged JaCoCo report + thresholds
+build-logic/         build rules for every module (javac -Werror, Error Prone, NullAway, Spotless)
+```
+
+Packages are `[[ base_package ]].<module>....`. `*` api references infrastructure only through
+`InfrastructureConfiguration` (architecture test).
+
+## Rules (enforced)
+
+| Rule | Enforced by |
+|---|---|
+| Dependency direction above | Gradle module dependencies + `LayerTests` |
+| domain/application depend only on the JDK (no Spring, no JDBC) | `LayerTests` |
+| Features do not depend on each other; no package cycles | `LayerTests` (ArchUnit slices) |
+| A use case = `final class <UseCase>` with `Command`/`Query` record and `static final class Handler { handle(...) }` | `ConventionTests` |
+| Aggregates: final, only private constructors (static `create` returning `Result`), no public setters | `ConventionTests` |
+| Domain events are records in past tense | `ConventionTests` |
+| Every port has exactly one final adapter in infrastructure | `ConventionTests` |
+| Every endpoint has `@RequireScope`; contracts are public records | `ConventionTests` |
+| Every use case has a unit test class, every controller an integration test class | `TestCoverageConventionTests` |
+| HTTP API standards | `ApiStandardsTests` on `docs/api/openapi.json` (docs/references/api-standards.md) |
+| Banned APIs (system clock, `UUID.randomUUID`, `Thread.sleep`, `System.out`, `java.util.Date`, `RestTemplate`, `java.sql.Statement`) | `BannedApiTests` |
+| Null safety | NullAway (Error Prone), JSpecify `@Nullable` |
+| Correctness | javac `-Xlint:all -Werror`, Error Prone |
+
+## Request flow
+
+```text
+HTTP -> api/features/x/XController (bind + validate, @RequireScope)
+     -> application/features/x/UseCase.Handler (orchestrates, UnitOfWork, ports)
+     -> domain aggregate methods (rules, Result, events)
+     -> infrastructure adapter (JdbcClient) -> PostgreSQL (+ outbox_messages, same transaction)
+<- Result -> response record (200/201/204) or DomainError -> problem details (400/404/409)
+```
+
+## Events (transactional outbox)
+
+Aggregates record domain events; repositories write them to `outbox_messages` in the same transaction as
+the state change. `OutboxDispatcher` (scheduled) publishes pending rows through `OutboxPublisher` (default:
+log only; replace with the system's broker adapter). Delivery is at-least-once: consumers deduplicate by
+message id. Event shapes are contracts: add fields, never rename/remove.
+
+## Why
+
+- Layers as Gradle modules: the compiler blocks wrong dependencies before any test runs.
+- JdbcClient + Flyway instead of JPA: the domain has no persistence annotations, SQL is explicit and
+  reviewable, no lazy-loading surprises.
+- Plain handler classes, no Spring in application: use cases are unit-testable with fakes in milliseconds.
+- `Result` for expected failures; exceptions stay exceptional. The OpenAPI document is generated from code
+  and committed: contract changes are visible in review.

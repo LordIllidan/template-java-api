@@ -1,0 +1,54 @@
+package [[ base_package ]].domain.exampleitems;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import [[ base_package ]].domain.common.Result;
+
+import java.time.Instant;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+
+class ExampleItemTests {
+    private static final Instant NOW = Instant.parse("2026-01-15T10:00:00.123456789Z");
+
+    @Test
+    void create_trimsName_startsAsNew_andRaisesEvent() {
+        var item = success(ExampleItem.create("  Pierwszy  ", NOW));
+
+        assertThat(item.name()).isEqualTo("Pierwszy");
+        assertThat(item.status()).isEqualTo(ExampleItemStatus.NEW);
+        assertThat(item.createdAt()).isEqualTo(Instant.parse("2026-01-15T10:00:00.123456Z"));
+        assertThat(item.id().version()).isEqualTo(7);
+        assertThat(item.domainEvents())
+                .containsExactly(new ExampleItemCreated(item.id(), "Pierwszy", item.createdAt()));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "   "})
+    void create_rejectsBlankName(String name) {
+        assertThat(ExampleItem.create(name, NOW)).isEqualTo(Result.failure(ExampleItemErrors.NAME_REQUIRED));
+    }
+
+    @Test
+    void create_rejectsTooLongName() {
+        var name = "x".repeat(ExampleItem.NAME_MAX_LENGTH + 1);
+        assertThat(ExampleItem.create(name, NOW)).isEqualTo(Result.failure(ExampleItemErrors.NAME_TOO_LONG));
+    }
+
+    @Test
+    void complete_marksDoneOnce() {
+        var item = success(ExampleItem.create("Pierwszy", NOW));
+        item.clearDomainEvents();
+
+        assertThat(item.complete(NOW.plusSeconds(60))).isInstanceOf(Result.Success.class);
+        assertThat(item.status()).isEqualTo(ExampleItemStatus.DONE);
+        assertThat(item.completedAt()).isEqualTo(Instant.parse("2026-01-15T10:01:00.123456Z"));
+        assertThat(item.complete(NOW.plusSeconds(120))).isEqualTo(Result.failure(ExampleItemErrors.ALREADY_DONE));
+        assertThat(item.domainEvents()).hasSize(1).first().isInstanceOf(ExampleItemCompleted.class);
+    }
+
+    private static ExampleItem success(Result<ExampleItem> result) {
+        return ((Result.Success<ExampleItem>) result).value();
+    }
+}

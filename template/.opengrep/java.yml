@@ -1,0 +1,45 @@
+# Project SAST rules (Opengrep, Semgrep-compatible syntax). Run in CI: security.yml `sast` job.
+# Add a rule here when a security review finding repeats. Every message says how to fix it.
+rules:
+  - id: permit-all-outside-security-configuration
+    languages: [java]
+    severity: ERROR
+    message: >-
+      Anonymous access is configured only in api/hosting/SecurityConfiguration (health checks and the
+      OpenAPI document). Business endpoints require a token and a @RequireScope.
+    paths:
+      exclude: ['**/SecurityConfiguration.java']
+    pattern: $X.permitAll()
+
+  - id: sql-string-concatenation
+    languages: [java]
+    severity: ERROR
+    message: >-
+      SQL built with string concatenation of a variable is an injection risk. Use JdbcClient named
+      parameters (.param("name", value)); only constant fragments may be concatenated.
+    patterns:
+      - pattern-either:
+          - pattern: $JDBC.sql("..." + $VAR + ...)
+          - pattern: $JDBC.sql(String.format(...))
+      - metavariable-pattern:
+          metavariable: $VAR
+          patterns:
+            - pattern-not: COLUMNS
+
+  - id: cors-any-origin
+    languages: [java]
+    severity: ERROR
+    message: >-
+      CORS with any origin lets every website call this API from a browser. The gateway/BFF fronts the
+      API; if CORS is needed, list exact origins from configuration.
+    pattern-either:
+      - pattern: $X.allowedOrigins("*")
+      - pattern: $X.allowedOriginPatterns("*")
+
+  - id: jwt-validation-disabled
+    languages: [java]
+    severity: ERROR
+    message: Do not skip token validation. Configure issuer-uri/audiences instead.
+    pattern-either:
+      - pattern: new NimbusJwtDecoder(...)
+      - pattern: $X.withoutValidation(...)

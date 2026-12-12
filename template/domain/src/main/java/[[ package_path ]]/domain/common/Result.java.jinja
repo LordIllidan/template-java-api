@@ -1,0 +1,20 @@
+package [[ base_package ]].domain.common;
+
+/**
+ * Outcome of an operation that can fail in an expected way. Callers must handle both cases, e.g. with
+ * {@code switch (result) { case Result.Success<T>(var value) -> ...; case Result.Failure<T>(var error) -> ...; }}.
+ */
+public sealed interface Result<T> {
+
+    record Success<T>(T value) implements Result<T> {}
+
+    record Failure<T>(DomainError error) implements Result<T> {}
+
+    static <T> Result<T> success(T value) {
+        return new Success<>(value);
+    }
+
+    static <T> Result<T> failure(DomainError error) {
+        return new Failure<>(error);
+    }
+}

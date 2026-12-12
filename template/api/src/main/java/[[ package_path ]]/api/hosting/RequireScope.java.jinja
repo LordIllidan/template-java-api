@@ -1,0 +1,18 @@
+package [[ base_package ]].api.hosting;
+
+import java.lang.annotation.Documented;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
+
+/**
+ * OAuth scope an endpoint requires (claim {@code scope}/{@code scp}). Enforced by {@link ScopeInterceptor},
+ * documented in OpenAPI. Every business endpoint declares one (architecture test).
+ */
+@Documented
+@Target(ElementType.METHOD)
+@Retention(RetentionPolicy.RUNTIME)
+public @interface RequireScope {
+    String value();
+}

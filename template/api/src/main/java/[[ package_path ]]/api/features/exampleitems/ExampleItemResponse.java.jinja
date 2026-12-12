@@ -1,0 +1,42 @@
+package [[ base_package ]].api.features.exampleitems;
+
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import com.fasterxml.jackson.annotation.JsonValue;
+import java.time.Instant;
+import java.util.UUID;
+import org.jspecify.annotations.Nullable;
+
+/** Public representation of an item. Never return domain entities from endpoints. */
+public record ExampleItemResponse(
+        UUID id,
+        String name,
+        Status status,
+        Instant createdAt,
+        @Nullable Instant completedAt) {
+
+    /** Enum values are camelCase strings in JSON. */
+    public enum Status {
+        NEW("new"),
+        DONE("done");
+
+        private final String value;
+
+        Status(String value) {
+            this.value = value;
+        }
+
+        @JsonValue
+        public String value() {
+            return value;
+        }
+    }
+
+    public static ExampleItemResponse from(ExampleItem item) {
+        var status = switch (item.status()) {
+            case NEW -> Status.NEW;
+            case DONE -> Status.DONE;
+        };
+        return new ExampleItemResponse(item.id(), item.name(), status, item.createdAt(), item.completedAt());
+    }
+}

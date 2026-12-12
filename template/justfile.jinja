@@ -1,0 +1,89 @@
+# Uniform task interface shared by ALL repos in the system (system wrapper calls these).
+# Requires: just, JDK 25, Docker (database, integration tests), on Windows Git Bash (`sh`).
+# Agents: `just check` is the single pass/fail signal. Run it before saying "done".
+
+port := env("PORT", "[[ http_port ]]")
+
+# List recipes
+default:
+    @just --list
+
+# Download Gradle + dependencies, install git hooks (lefthook, if installed)
+setup:
+    sh gradlew --version
+    sh -c 'if command -v lefthook >/dev/null 2>&1; then lefthook install; else echo "lefthook not installed: git hooks skipped (https://lefthook.dev)"; fi'
+
+# Run the API against the local database (PORT=5071 just dev for parallel worktrees)
+dev: db-up
+    SPRING_PROFILES_ACTIVE=local PORT={{port}} sh gradlew :api:bootRun
+
+# Start / stop the local PostgreSQL (compose.yaml)
+db-up:
+    docker compose up -d --wait db
+
+db-down:
+    docker compose down
+
+# New Flyway migration file (timestamp version avoids clashes between branches), e.g. `just db-migration-add add_due_date`
+db-migration-add name:
+    sh -c 'f="infrastructure/src/main/resources/db/migration/V$(date -u +%Y%m%d%H%M%S)__{{name}}.sql"; printf -- "-- %s\n" "{{name}}" > "$f"; echo "created $f"'
+
+# Compile everything (javac -Werror, Error Prone, NullAway)
+build:
+    sh gradlew assemble testClasses
+
+# Format all Java files (palantir-java-format via Spotless)
+fmt:
+    sh gradlew spotlessApply
+
+# Format one file (used by the agent PostToolUse hook)
+fmt-file file:
+    sh gradlew -q spotlessApply -PspotlessIdeHook="{{file}}"
+
+# Check formatting without changing files
+fmt-check:
+    sh gradlew spotlessCheck
+
+# Unit tests (domain + application, no I/O)
+test-unit:
+    sh gradlew :domain:test :application:test
+
+# Architecture, conventions, banned APIs and API standards (regenerates docs/api/openapi.json)
+arch:
+    sh gradlew :architecture-tests:test
+
+# Integration tests: real HTTP pipeline + PostgreSQL in Docker (Testcontainers)
+test-integration:
+    sh gradlew :integration-tests:test
+
+# All tests
+test:
+    sh gradlew test
+
+# Merged coverage report (coverage/build/reports/jacoco) + thresholds
+coverage:
+    sh gradlew :coverage:coverageCheck
+
+# Fails when the tests changed the committed API contract (docs/api/openapi.json): commit it consciously.
+contract-check:
+    sh -c 'if git rev-parse --git-dir >/dev/null 2>&1; then git diff --exit-code -- docs/api || { echo "docs/api/openapi.json changed: review the API change (breaking?) and commit it."; exit 1; }; else echo "not a git repo: contract drift check skipped"; fi'
+
+# Fast gate for the agent Stop hook: format + compile + unit + architecture tests
+check-fast:
+    sh gradlew spotlessCheck :domain:test :application:test :architecture-tests:test
+
+# Full local gate = what CI runs (except security scans and the image job)
+check:
+    sh gradlew --continue spotlessCheck build :coverage:coverageCheck
+    just contract-check
+
+# Mutation testing (slow; CI runs it weekly): are the unit tests able to catch real bugs?
+mutation:
+    sh gradlew :application:pitest
+
+# Container lint + build + smoke test (needs Docker; CI job `image` runs it too)
+image tag="[[ project_name ]]:local":
+    docker run --rm -i hadolint/hadolint:v2.16.1 < Dockerfile
+    docker build -t {{tag}} .
+    docker run --rm -d -p 8080:8080 -e DATABASE_URL="jdbc:postgresql://unused:5432/db" --name [[ project_name ]]-smoke {{tag}}
+    sh -c 'for i in $(seq 1 30); do curl -sf http://localhost:8080/healthz/live && break; sleep 1; done; status=$?; docker stop [[ project_name ]]-smoke >/dev/null; exit $status'

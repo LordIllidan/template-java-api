@@ -1,0 +1,20 @@
+package [[ base_package ]].domain.common;
+
+/**
+ * Expected failure (business rule, missing entity). Exceptions are only for unexpected failures.
+ * {@code code} is stable and machine-readable: clients may branch on it.
+ */
+public record DomainError(String code, String message, ErrorKind kind) {
+
+    public static DomainError validation(String code, String message) {
+        return new DomainError(code, message, ErrorKind.VALIDATION);
+    }
+
+    public static DomainError notFound(String code, String message) {
+        return new DomainError(code, message, ErrorKind.NOT_FOUND);
+    }
+
+    public static DomainError conflict(String code, String message) {
+        return new DomainError(code, message, ErrorKind.CONFLICT);
+    }
+}

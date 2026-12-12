@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/format-file.sh\"",
+            "timeout": 60
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop-check.sh\"",
+            "timeout": 900
+          }
+        ]
+      }
+    ]
+  },
+  "permissions": {
+    "allow": [
+      "Bash(just:*)",
+      "Bash(sh gradlew:*)",
+      "Bash(./gradlew:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)"
+    ],
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Edit(./.copier-answers.yml)",
+      "Edit(./.github/workflows/**)",
+      "Edit(./gradle/wrapper/**)",
+      "Bash(git push --force:*)",
+      "Bash(git push -f:*)",
+      "Bash(git push origin main:*)"
+    ],
+    "ask": [
+      "Edit(./gradle/libs.versions.toml)",
+      "Edit(./build-logic/**)",
+      "Edit(./**/build.gradle.kts)",
+      "Edit(./settings.gradle.kts)",
+      "Edit(./gradle.properties)",
+      "Edit(./architecture-tests/**)",
+      "Edit(./coverage/**)",
+      "Edit(./docs/api/**)",
+      "Edit(./**/db/migration/V*.sql)",
+      "Edit(./.opengrep/**)",
+      "Edit(./lefthook.yml)",
+      "Edit(./.claude/**)"
+    ]
+  }
+}

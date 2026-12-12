@@ -1,0 +1,81 @@
+package [[ base_package ]].architecture;
+
+import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
+
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZonedDateTime;
+import java.util.Date;
+import java.util.UUID;
+import org.junit.jupiter.api.Test;
+
+/** Forbidden APIs with the replacement to use (equivalent of .NET BannedSymbols.txt). */
+class BannedApiTests {
+
+    @Test
+    void noSystemClock() {
+        noClasses()
+                .should()
+                .callMethod(Instant.class, "now")
+                .orShould()
+                .callMethod(LocalDateTime.class, "now")
+                .orShould()
+                .callMethod(LocalDate.class, "now")
+                .orShould()
+                .callMethod(OffsetDateTime.class, "now")
+                .orShould()
+                .callMethod(ZonedDateTime.class, "now")
+                .orShould()
+                .callMethod(System.class, "currentTimeMillis")
+                .because("time comes from the injected java.time.Clock (testable): clock.instant()")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void noRandomUuids() {
+        noClasses()
+                .should()
+                .callMethod(UUID.class, "randomUUID")
+                .because("ids are time-ordered UUID v7: use Ids.newId(now)")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void noSleepingOrConsoleOutput() {
+        noClasses()
+                .should()
+                .callMethod(Thread.class, "sleep", long.class)
+                .orShould()
+                .accessField(System.class, "out")
+                .orShould()
+                .accessField(System.class, "err")
+                .because("never sleep (await the real condition); log with SLF4J, not System.out")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void noLegacyDateTypes() {
+        noClasses()
+                .should()
+                .dependOnClassesThat()
+                .areAssignableTo(Date.class)
+                .because("use java.time (Instant/OffsetDateTime); java.util.Date/java.sql.Timestamp lose meaning")
+                .check(Layers.CLASSES);
+    }
+
+    @Test
+    void noHandRolledHttpClientsOrRawJdbc() {
+        noClasses()
+                .should()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName("org.springframework.web.client.RestTemplate")
+                .orShould()
+                .dependOnClassesThat()
+                .haveFullyQualifiedName("java.sql.Statement")
+                .because(
+                        "use RestClient.Builder (RestTemplate is deprecated; observability, timeouts) and JdbcClient with named parameters")
+                .check(Layers.CLASSES);
+    }
+}

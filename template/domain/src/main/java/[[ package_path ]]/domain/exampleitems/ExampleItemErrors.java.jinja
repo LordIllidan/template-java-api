@@ -1,0 +1,21 @@
+package [[ base_package ]].domain.exampleitems;
+
+import [[ base_package ]].domain.common.DomainError;
+
+import java.util.UUID;
+
+/** All expected failures of {@link ExampleItem}. Codes are part of the API contract. */
+public final class ExampleItemErrors {
+    public static final DomainError NAME_REQUIRED =
+            DomainError.validation("example_item.name_required", "Name is required.");
+    public static final DomainError NAME_TOO_LONG = DomainError.validation(
+            "example_item.name_too_long", "Name must have at most " + ExampleItem.NAME_MAX_LENGTH + " characters.");
+    public static final DomainError ALREADY_DONE =
+            DomainError.conflict("example_item.already_done", "The item is already done.");
+
+    private ExampleItemErrors() {}
+
+    public static DomainError notFound(UUID id) {
+        return DomainError.notFound("example_item.not_found", "Item '" + id + "' does not exist.");
+    }
+}

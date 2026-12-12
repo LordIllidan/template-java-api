@@ -1,0 +1,34 @@
+package [[ base_package ]].infrastructure.outbox;
+
+import [[ base_package ]].domain.common.DomainEvent;
+import [[ base_package ]].domain.common.Ids;
+
+import java.time.ZoneOffset;
+import java.util.List;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Stores domain events in outbox_messages. Called by repositories inside the use case's transaction. */
+public final class OutboxWriter {
+    private final JdbcClient jdbc;
+    private final JsonMapper json;
+
+    public OutboxWriter(JdbcClient jdbc, JsonMapper json) {
+        this.jdbc = jdbc;
+        this.json = json;
+    }
+
+    public void write(List<DomainEvent> events) {
+        for (var event : events) {
+            jdbc.sql("""
+                            INSERT INTO outbox_messages (id, type, payload, occurred_at)
+                            VALUES (:id, :type, CAST(:payload AS jsonb), :occurredAt)
+                            """)
+                    .param("id", Ids.newId(event.occurredAt()))
+                    .param("type", event.getClass().getSimpleName())
+                    .param("payload", json.writeValueAsString(event))
+                    .param("occurredAt", event.occurredAt().atOffset(ZoneOffset.UTC))
+                    .update();
+        }
+    }
+}

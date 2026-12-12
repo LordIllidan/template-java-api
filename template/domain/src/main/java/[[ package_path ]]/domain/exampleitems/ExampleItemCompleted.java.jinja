@@ -1,0 +1,8 @@
+package [[ base_package ]].domain.exampleitems;
+
+import [[ base_package ]].domain.common.DomainEvent;
+
+import java.time.Instant;
+import java.util.UUID;
+
+public record ExampleItemCompleted(UUID itemId, Instant occurredAt) implements DomainEvent {}

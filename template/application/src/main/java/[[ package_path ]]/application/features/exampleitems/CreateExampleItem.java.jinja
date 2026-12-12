@@ -1,0 +1,37 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import [[ base_package ]].application.common.UnitOfWork;
+import [[ base_package ]].domain.common.Result;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import java.time.Clock;
+
+/** Use case: create a new item. */
+public final class CreateExampleItem {
+    private CreateExampleItem() {}
+
+    public record Command(String name) {}
+
+    public static final class Handler {
+        private final ExampleItemRepository items;
+        private final UnitOfWork unitOfWork;
+        private final Clock clock;
+
+        public Handler(ExampleItemRepository items, UnitOfWork unitOfWork, Clock clock) {
+            this.items = items;
+            this.unitOfWork = unitOfWork;
+            this.clock = clock;
+        }
+
+        public Result<ExampleItem> handle(Command command) {
+            var created = ExampleItem.create(command.name(), clock.instant());
+            if (created instanceof Result.Success<ExampleItem>(var item)) {
+                unitOfWork.inTransaction(() -> {
+                    items.save(item);
+                    return item;
+                });
+            }
+            return created;
+        }
+    }
+}

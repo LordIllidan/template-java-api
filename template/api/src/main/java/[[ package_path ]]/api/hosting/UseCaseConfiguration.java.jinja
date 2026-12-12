@@ -1,0 +1,25 @@
+package [[ base_package ]].api.hosting;
+
+import java.time.Clock;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.ComponentScan;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.FilterType;
+
+/**
+ * Registers every use case handler (nested {@code Handler} class of application/features/*) as a bean:
+ * new use cases need no registration code. The Application layer itself has no Spring dependency.
+ */
+@Configuration(proxyBeanMethods = false)
+@ComponentScan(
+        basePackages = "[[ base_package ]].application",
+        useDefaultFilters = false,
+        includeFilters = @ComponentScan.Filter(type = FilterType.REGEX, pattern = ".*[$]Handler"))
+public class UseCaseConfiguration {
+
+    /** The only source of "now". Tests use a fixed clock. */
+    @Bean
+    Clock clock() {
+        return Clock.systemUTC();
+    }
+}

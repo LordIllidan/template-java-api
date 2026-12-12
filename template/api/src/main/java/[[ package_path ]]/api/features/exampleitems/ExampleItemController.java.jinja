@@ -1,0 +1,98 @@
+package [[ base_package ]].api.features.exampleitems;
+
+import static [[ base_package ]].api.hosting.DomainErrorException.orThrow;
+
+import [[ base_package ]].api.hosting.RequireScope;
+import [[ base_package ]].application.features.exampleitems.CompleteExampleItem;
+import [[ base_package ]].application.features.exampleitems.CreateExampleItem;
+import [[ base_package ]].application.features.exampleitems.GetExampleItem;
+import [[ base_package ]].application.features.exampleitems.ListExampleItems;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import java.net.URI;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
+
+/**
+ * HTTP adapter of the ExampleItems feature: binds input, calls one use case handler, maps the result.
+ * No business logic here. Standards (checked on docs/api/openapi.json): docs/references/api-standards.md.
+ */
+@RestController
+@RequestMapping(path = ExampleItemController.BASE_PATH, produces = MediaType.APPLICATION_JSON_VALUE)
+@Tag(name = "ExampleItems")
+public class ExampleItemController {
+    static final String BASE_PATH = "/api/example-items";
+
+    private final ListExampleItems.Handler list;
+    private final GetExampleItem.Handler get;
+    private final CreateExampleItem.Handler create;
+    private final CompleteExampleItem.Handler complete;
+
+    public ExampleItemController(
+            ListExampleItems.Handler list,
+            GetExampleItem.Handler get,
+            CreateExampleItem.Handler create,
+            CompleteExampleItem.Handler complete) {
+        this.list = list;
+        this.get = get;
+        this.create = create;
+        this.complete = complete;
+    }
+
+    @GetMapping
+    @Operation(operationId = "ListExampleItems", summary = "List items, newest first")
+    @RequireScope(ExampleItemScopes.READ)
+    public List<ExampleItemResponse> list() {
+        return list.handle(new ListExampleItems.Query()).stream()
+                .map(ExampleItemResponse::from)
+                .toList();
+    }
+
+    @GetMapping("/{id}")
+    @Operation(operationId = "GetExampleItem", summary = "Get one item")
+    @RequireScope(ExampleItemScopes.READ)
+    public ExampleItemResponse get(@PathVariable UUID id) {
+        return ExampleItemResponse.from(orThrow(get.handle(new GetExampleItem.Query(id))));
+    }
+
+    @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
+    @ResponseStatus(HttpStatus.CREATED)
+    @Operation(operationId = "CreateExampleItem", summary = "Create an item")
+    @RequireScope(ExampleItemScopes.WRITE)
+    public ResponseEntity<ExampleItemResponse> create(@Valid @RequestBody CreateExampleItemRequest request) {
+        var item = orThrow(create.handle(new CreateExampleItem.Command(request.name())));
+        return ResponseEntity.created(URI.create(BASE_PATH + "/" + item.id())).body(ExampleItemResponse.from(item));
+    }
+
+    @PostMapping("/{id}/complete")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    @Operation(operationId = "CompleteExampleItem", summary = "Mark an item as done")
+    @ApiResponse(responseCode = "204", description = "No Content")
+    @ApiResponse(
+            responseCode = "409",
+            description = "Conflict",
+            content =
+                    @Content(
+                            mediaType = "application/problem+json",
+                            schema = @Schema(implementation = ProblemDetail.class)))
+    @RequireScope(ExampleItemScopes.WRITE)
+    public void complete(@PathVariable UUID id) {
+        orThrow(complete.handle(new CompleteExampleItem.Command(id)));
+    }
+}

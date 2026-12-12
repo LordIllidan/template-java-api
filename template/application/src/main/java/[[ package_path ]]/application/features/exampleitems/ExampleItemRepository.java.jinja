@@ -1,0 +1,17 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+/** Port: persistence of {@link ExampleItem}. Implemented in infrastructure. */
+public interface ExampleItemRepository {
+    Optional<ExampleItem> find(UUID id);
+
+    List<ExampleItem> list();
+
+    /** Inserts or updates the item and stores its pending domain events in the outbox. */
+    void save(ExampleItem item);
+}

@@ -1,0 +1,9 @@
+package [[ base_package ]].infrastructure.outbox;
+
+import java.util.UUID;
+
+/**
+ * A stored domain event waiting to be published. Delivery is at-least-once: consumers must be idempotent
+ * (use {@code id} as the message id). {@code type} (e.g. ExampleItemCreated) is part of the event contract.
+ */
+public record OutboxMessage(UUID id, String type, String payload) {}

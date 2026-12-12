@@ -1,0 +1,48 @@
+package [[ base_package ]].architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import [[ base_package ]].api.Application;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import org.junit.jupiter.api.Order;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import tools.jackson.databind.SerializationFeature;
+import tools.jackson.databind.json.JsonMapper;
+
+/**
+ * Regenerates the committed API contract docs/api/openapi.json from the real Spring context (no database:
+ * the pool connects lazily, Flyway and the outbox are off). CI fails when the committed file differs.
+ */
+@Order(1)
+@SpringBootTest(
+        classes = Application.class,
+        properties = {
+            "spring.flyway.enabled=false",
+            "app.outbox.enabled=false",
+            "spring.datasource.url=jdbc:postgresql://localhost:1/unused"
+        })
+@AutoConfigureMockMvc
+class OpenApiDocumentTests {
+    static final Path DOCUMENT = Path.of("docs", "api", "openapi.json");
+
+    @Autowired
+    private MockMvcTester mvc;
+
+    @Test
+    void writesTheOpenApiDocument() throws Exception {
+        var result = mvc.get().uri("/v3/api-docs").exchange();
+        assertThat(result).hasStatusOk();
+
+        var mapper =
+                JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build();
+        var document = mapper.readTree(result.getResponse().getContentAsByteArray());
+        Files.createDirectories(DOCUMENT.getParent());
+        Files.writeString(DOCUMENT, mapper.writeValueAsString(document) + "\n");
+    }
+}

@@ -1,0 +1,73 @@
+package [[ base_package ]].infrastructure;
+
+import [[ base_package ]].application.common.UnitOfWork;
+import [[ base_package ]].application.features.exampleitems.ExampleItemRepository;
+import [[ base_package ]].infrastructure.outbox.LoggingOutboxPublisher;
+import [[ base_package ]].infrastructure.outbox.OutboxDispatcher;
+import [[ base_package ]].infrastructure.outbox.OutboxProcessor;
+import [[ base_package ]].infrastructure.outbox.OutboxProperties;
+import [[ base_package ]].infrastructure.outbox.OutboxPublisher;
+import [[ base_package ]].infrastructure.outbox.OutboxWriter;
+import [[ base_package ]].infrastructure.persistence.JdbcExampleItemRepository;
+import [[ base_package ]].infrastructure.persistence.TransactionalUnitOfWork;
+
+import java.time.Clock;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.scheduling.annotation.EnableScheduling;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Adapters for all Application ports. The only infrastructure type the Api layer may reference. */
+@Configuration(proxyBeanMethods = false)
+@EnableScheduling
+@EnableConfigurationProperties(OutboxProperties.class)
+public class InfrastructureConfiguration {
+
+    @Bean
+    TransactionTemplate transactionTemplate(PlatformTransactionManager transactionManager) {
+        return new TransactionTemplate(transactionManager);
+    }
+
+    @Bean
+    UnitOfWork unitOfWork(TransactionTemplate transactions) {
+        return new TransactionalUnitOfWork(transactions);
+    }
+
+    @Bean
+    OutboxWriter outboxWriter(JdbcClient jdbc, JsonMapper json) {
+        return new OutboxWriter(jdbc, json);
+    }
+
+    @Bean
+    ExampleItemRepository exampleItemRepository(JdbcClient jdbc, OutboxWriter outbox) {
+        return new JdbcExampleItemRepository(jdbc, outbox);
+    }
+
+    /** Default publisher until a broker exists. Replace with a broker adapter (Kafka, RabbitMQ, ...). */
+    @Bean
+    OutboxPublisher outboxPublisher() {
+        return new LoggingOutboxPublisher();
+    }
+
+    @Bean
+    OutboxProcessor outboxProcessor(
+            JdbcClient jdbc,
+            TransactionTemplate transactions,
+            OutboxPublisher publisher,
+            Clock clock,
+            OutboxProperties properties) {
+        return new OutboxProcessor(jdbc, transactions, publisher, clock, properties);
+    }
+
+    /** Background publishing; tests switch it off (app.outbox.enabled=false) and run the processor directly. */
+    @Bean
+    @ConditionalOnProperty(name = "app.outbox.enabled", havingValue = "true", matchIfMissing = true)
+    OutboxDispatcher outboxDispatcher(OutboxProcessor processor) {
+        return new OutboxDispatcher(processor);
+    }
+}

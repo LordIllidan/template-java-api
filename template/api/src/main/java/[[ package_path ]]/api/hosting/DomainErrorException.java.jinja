@@ -1,0 +1,28 @@
+package [[ base_package ]].api.hosting;
+
+import [[ base_package ]].domain.common.DomainError;
+import [[ base_package ]].domain.common.Result;
+
+/** Carries an expected failure from a controller to {@link ProblemDetailsAdvice}. Only the Api layer throws it. */
+public final class DomainErrorException extends RuntimeException {
+    private static final long serialVersionUID = 1L;
+
+    private final transient DomainError error;
+
+    private DomainErrorException(DomainError error) {
+        super(error.code(), null, false, false);
+        this.error = error;
+    }
+
+    public DomainError error() {
+        return error;
+    }
+
+    /** Returns the value of a successful result or throws the failure as problem details. */
+    public static <T> T orThrow(Result<T> result) {
+        return switch (result) {
+            case Result.Success<T>(var value) -> value;
+            case Result.Failure<T>(var error) -> throw new DomainErrorException(error);
+        };
+    }
+}

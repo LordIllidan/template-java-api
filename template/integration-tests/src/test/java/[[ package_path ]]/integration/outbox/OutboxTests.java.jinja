@@ -1,0 +1,68 @@
+package [[ base_package ]].integration.outbox;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
+
+import [[ base_package ]].api.features.exampleitems.ExampleItemScopes;
+import [[ base_package ]].infrastructure.outbox.OutboxProcessor;
+import [[ base_package ]].integration.IntegrationTest;
+
+import java.time.OffsetDateTime;
+import java.util.Optional;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
+import org.springframework.test.web.servlet.assertj.MockMvcTester;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Domain events reach the outbox in the same transaction and are published by the processor. */
+@IntegrationTest
+class OutboxTests {
+    @Autowired
+    private MockMvcTester mvc;
+
+    @Autowired
+    private JsonMapper json;
+
+    @Autowired
+    private JdbcClient jdbc;
+
+    @Autowired
+    private OutboxProcessor processor;
+
+    @Test
+    void creatingAnItem_storesEventInOutbox_thenProcessorPublishesIt() {
+        var response = mvc.post()
+                .uri("/api/example-items")
+                .with(jwt().authorities(new SimpleGrantedAuthority("SCOPE_" + ExampleItemScopes.WRITE)))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Z outboxa\"}")
+                .exchange();
+        var id = json.readTree(response.getResponse().getContentAsByteArray())
+                .get("id")
+                .asString();
+
+        assertThat(type(id)).isEqualTo("ExampleItemCreated");
+        assertThat(processedAt(id)).isEmpty();
+
+        assertThat(processor.processBatch()).isPositive();
+
+        assertThat(processedAt(id)).isPresent();
+    }
+
+    private String type(String itemId) {
+        return jdbc.sql("SELECT type FROM outbox_messages WHERE payload ->> 'itemId' = :id")
+                .param("id", itemId)
+                .query(String.class)
+                .single();
+    }
+
+    private Optional<OffsetDateTime> processedAt(String itemId) {
+        return jdbc.sql("SELECT processed_at FROM outbox_messages WHERE payload ->> 'itemId' = :id")
+                .param("id", itemId)
+                .query((row, n) -> Optional.ofNullable(row.getObject("processed_at", OffsetDateTime.class)))
+                .single();
+    }
+}

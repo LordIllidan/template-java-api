@@ -1,0 +1,20 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests", ":semanticCommits"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "lockFileMaintenance": { "enabled": true, "schedule": ["before 6am on monday"] },
+  "packageRules": [
+    {
+      "description": "Spring Boot and the libraries aligned with it move together.",
+      "groupName": "spring boot",
+      "matchPackageNames": ["org.springframework.boot**", "org.springdoc**"]
+    },
+    {
+      "description": "Build and test tooling: automerge minor/patch when CI is green.",
+      "matchPackageNames": ["com.tngtech.archunit**", "com.google.errorprone**", "com.uber.nullaway**", "com.diffplug.spotless**", "com.palantir.javaformat**", "info.solidsoft**", "org.pitest**", "gradle"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "automerge": true
+    }
+  ]
+}

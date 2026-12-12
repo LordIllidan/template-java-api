@@ -1,0 +1,16 @@
+package [[ base_package ]].domain.common;
+
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+
+/**
+ * Timestamps are stored with microsecond precision (PostgreSQL). Normalize every time value that enters an
+ * entity, so what the API returns right after a write equals what a later read returns.
+ */
+public final class Timestamps {
+    private Timestamps() {}
+
+    public static Instant normalize(Instant value) {
+        return value.truncatedTo(ChronoUnit.MICROS);
+    }
+}

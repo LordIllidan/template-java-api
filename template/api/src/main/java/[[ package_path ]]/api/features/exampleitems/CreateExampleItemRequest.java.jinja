@@ -1,0 +1,10 @@
+package [[ base_package ]].api.features.exampleitems;
+
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
+
+/** Body of POST /api/example-items. Shape validation here; business rules in the domain. */
+public record CreateExampleItemRequest(
+        @NotBlank @Size(max = ExampleItem.NAME_MAX_LENGTH) String name) {}

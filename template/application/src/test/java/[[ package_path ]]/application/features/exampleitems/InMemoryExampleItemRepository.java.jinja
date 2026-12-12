@@ -1,0 +1,43 @@
+package [[ base_package ]].application.features.exampleitems;
+
+import [[ base_package ]].application.common.UnitOfWork;
+import [[ base_package ]].domain.common.DomainEvent;
+import [[ base_package ]].domain.exampleitems.ExampleItem;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Supplier;
+
+/** In-memory port implementation for handler tests. Prefer fakes over mocks: tests assert state, not calls. */
+final class InMemoryExampleItemRepository implements ExampleItemRepository, UnitOfWork {
+    final Map<UUID, ExampleItem> saved = new LinkedHashMap<>();
+    final List<DomainEvent> published = new ArrayList<>();
+    int transactions;
+
+    @Override
+    public Optional<ExampleItem> find(UUID id) {
+        return Optional.ofNullable(saved.get(id));
+    }
+
+    @Override
+    public List<ExampleItem> list() {
+        return List.copyOf(saved.values());
+    }
+
+    @Override
+    public void save(ExampleItem item) {
+        saved.put(item.id(), item);
+        published.addAll(item.domainEvents());
+        item.clearDomainEvents();
+    }
+
+    @Override
+    public <T> T inTransaction(Supplier<T> work) {
+        transactions++;
+        return work.get();
+    }
+}

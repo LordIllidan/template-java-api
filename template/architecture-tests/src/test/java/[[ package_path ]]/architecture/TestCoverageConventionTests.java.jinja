@@ -1,0 +1,51 @@
+package [[ base_package ]].architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.tngtech.archunit.core.domain.JavaClass;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+import org.springframework.web.bind.annotation.RestController;
+
+/** Every use case has a unit test class, every controller an integration test class (by file name). */
+class TestCoverageConventionTests {
+
+    @Test
+    void everyUseCase_hasUnitTestClass() throws IOException {
+        var tests = testClassNames(Path.of("application", "src", "test"));
+        var missing = ConventionTests.handlers().stream()
+                .map(h -> h.getEnclosingClass().orElseThrow().getSimpleName() + "Tests")
+                .filter(name -> !tests.contains(name))
+                .toList();
+        assertThat(missing)
+                .as("add application/src/test/.../<UseCase>Tests.java covering success and each error")
+                .isEmpty();
+    }
+
+    @Test
+    void everyController_hasIntegrationTestClass() throws IOException {
+        var tests = testClassNames(Path.of("integration-tests", "src", "test"));
+        var missing = Layers.CLASSES.stream()
+                .filter(c -> c.isAnnotatedWith(RestController.class))
+                .map(JavaClass::getSimpleName)
+                .map(name -> name + "Tests")
+                .filter(name -> !tests.contains(name))
+                .toList();
+        assertThat(missing)
+                .as("add integration-tests/src/test/.../<Controller>Tests.java (real HTTP + database)")
+                .isEmpty();
+    }
+
+    private static Set<String> testClassNames(Path folder) throws IOException {
+        try (var files = Files.walk(folder)) {
+            return files.map(p -> p.getFileName().toString())
+                    .filter(name -> name.endsWith(".java"))
+                    .map(name -> name.substring(0, name.length() - ".java".length()))
+                    .collect(Collectors.toSet());
+        }
+    }
+}
