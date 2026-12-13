@@ -35,3 +35,8 @@
 | SAST | Opengrep (community Java rules + `.opengrep/*.yml`), CodeQL (needs GHAS on private repos) | PR |
 | CI / container config | zizmor, actionlint, hadolint, Gradle wrapper validation | PR |
 | Runtime hardening | distroless non-root image, auth required by default, problem details without internals | image job, integration tests |
+
+## Agent harness
+
+Gates against "fake green" (edited/skipped tests, suppressions, gate changes, new dependencies, oversized
+changes, tests that never failed, flaky tests, endless fix loops): [agent-harness.md](agent-harness.md).

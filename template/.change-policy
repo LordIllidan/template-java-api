@@ -1,0 +1,35 @@
+# Agent harness configuration (sourced by scripts/check-*.sh and .claude/hooks/*.sh).
+# Patterns are extended regular expressions (grep -E) on repo-relative paths / added lines.
+# Rules and rationale: docs/references/agent-harness.md. This file is gate configuration itself.
+
+# Paths whose changes trigger the Stop-hook gate.
+WATCH_PATHS="domain application infrastructure api integration-tests architecture-tests"
+# Existing tests: agents must not edit or delete them (new test files are fine).
+TEST_PATTERN='^(domain|application|infrastructure|api|integration-tests)/src/test/'
+# Files and declarations counted for "the number of tests must not drop".
+TEST_COUNT_FILE_PATTERN='/src/test/.*\.java$'
+TEST_DECL_PATTERN='@(Test|ParameterizedTest|RepeatedTest|TestFactory)([^[:alnum:]_]|$)'
+# Added lines that skip tests.
+SKIP_PATTERN='@Disabled|@EnabledIf|@DisabledIf|assumeTrue|assumeFalse|Assumptions\.'
+# Added lines that suppress rules.
+SUPPRESS_PATTERN='@SuppressWarnings|NOPMD|NOSONAR|nosemgrep|allowEmptyShould|@Generated|-Xlint:-'
+# Gate configuration: build logic, versions, arch tests, coverage, hooks, CI, this policy.
+PROTECTED_PATTERN='^(build-logic/|gradle/|gradle\.properties|settings\.gradle\.kts|build\.gradle\.kts|[^/]+/build\.gradle\.kts|coverage/|architecture-tests/|scripts/|lefthook\.yml|justfile|\.change-policy|renovate\.json|\.editorconfig|\.claude/|\.github/|\.opengrep/)'
+# Dependency manifests (new packages need a human: slopsquatting).
+DEPENDENCY_PATTERN='(gradle/libs\.versions\.toml|gradle\.lockfile|build\.gradle\.kts)$'
+# Not counted for the change size.
+SIZE_EXCLUDE_PATTERN='gradle\.lockfile|docs/api/openapi\.json|\.md'
+MAX_CHANGED_LINES=800
+# Added lines in these paths are not checked for skips/suppressions (docs, the policy itself).
+POLICY_EXCLUDE_PATTERN='[^:]*\.md:|\.change-policy:|scripts/check-[^:]*:|\.claude/'
+# Test-first (red on the base code) and flakiness checks run on these test files.
+TEST_FIRST_PATTERN='^(domain|application|infrastructure|api|integration-tests)/src/test/java/.*Tests\.java$'
+# Non-test files added with tests that must exist when running them against the base code.
+TEST_SUPPORT_PATTERN='/src/test/(java/.*/(InMemory|Mutable|Fake)[^/]*\.java|resources/)'
+# Command run in the base worktree before `just test-files`.
+TEST_SETUP='true'
+FLAKY_RUNS=5
+# Local agent loop: fix attempts before escalating to a human.
+MAX_FIX_ATTEMPTS=3
+# Lines passed back to the agent from a failed gate.
+ERROR_PATTERN='error:|warning:|FAILED|went wrong|Exception|expected|Expecting|violation|BLOCKED'

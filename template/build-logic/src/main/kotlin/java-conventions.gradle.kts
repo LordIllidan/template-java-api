@@ -56,6 +56,8 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
+    // `just test-files` filters by class name across all modules; modules without a match are fine.
+    filter { isFailOnNoMatchingTests = false }
     // Same time zone and locale everywhere: tests must not depend on the machine.
     systemProperty("user.timezone", "UTC")
     jvmArgs("-Duser.language=en", "-XX:+EnableDynamicAgentLoading")
