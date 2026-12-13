@@ -1,0 +1,232 @@
+package [[ base_package ]].architecture;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Architecture of the tests themselves (docs/references/test-architecture.md). Unit tests are fast, isolated
+ * and deterministic, mirror the production class they test, and every test asserts something. Tests that
+ * break these rules pass while checking nothing, or fail at random.
+ */
+class TestArchitectureTests {
+    /** Modules whose tests are unit tests (no Spring, no database, no network). */
+    private static final List<String> UNIT_TEST_MODULES = List.of("domain", "application");
+
+    private static final String INTEGRATION_TESTS = "integration-tests";
+
+    private static final Pattern IO = Pattern.compile(
+            "^import\\s+(static\\s+)?(org\\.springframework|org\\.testcontainers|org\\.mockito|java\\.net|java\\.sql"
+                    + "|javax\\.sql|java\\.io\\.File|java\\.nio\\.file|java\\.net\\.http"
+                    + "|[[ base_package | replace('.', '\\\\.') ]]\\.(infrastructure|api))\\b",
+            Pattern.MULTILINE);
+
+    private static final Pattern NON_DETERMINISTIC = Pattern.compile(
+            "\\b(Instant|LocalDate|LocalDateTime|LocalTime|OffsetDateTime|ZonedDateTime|Year|YearMonth)\\.now\\("
+                    + "|\\bClock\\.system(UTC|DefaultZone)?\\(|\\bSystem\\.(currentTimeMillis|nanoTime)\\("
+                    + "|\\bThread\\.sleep\\(|\\bnew\\s+Random\\(\\s*\\)|\\bMath\\.random\\(|\\bUUID\\.randomUUID\\(");
+
+    private static final Pattern TEST_ANNOTATION =
+            Pattern.compile("@(Test|ParameterizedTest|RepeatedTest|TestFactory)\\b");
+
+    private static final Pattern METHOD_NAME = Pattern.compile("\\G[\\s\\S]*?\\bvoid\\s+(?<name>\\w+)\\s*\\(");
+
+    private static final Pattern ASSERTION =
+            Pattern.compile("\\bassert\\w*\\(|\\bverify\\(|\\.(isEqualTo|isTrue|isFalse|hasStatus\\w*)\\(");
+
+    private static final Pattern TEST_NAME = Pattern.compile("^[a-z][A-Za-z0-9]*(_[a-z][A-Za-z0-9]*)*$");
+
+    private static final Pattern SKIP = Pattern.compile(
+            "@(Disabled\\w*|EnabledIf\\w*|EnabledOn\\w*|Ignore)\\b|\\bAssumptions\\.|\\bassume(That|True|False)\\(");
+
+    private static final Pattern FAKE_INFRASTRUCTURE =
+            Pattern.compile("\\bh2\\b|@AutoConfigureTestDatabase\\b|@Mockito(Bean|SpyBean)\\b|@MockBean\\b");
+
+    private static final Pattern STRING_OR_COMMENT = Pattern.compile(
+            "\"\"\"[\\s\\S]*?\"\"\"|\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)+'|//[^\\n]*|/\\*[\\s\\S]*?\\*/");
+
+    @Test
+    void unitTests_doNotTouchIoSpringOrOuterLayers() {
+        assertThat(violations(unitTestFiles(), IO))
+                .as("unit tests run domain and application with in-memory fakes (no Spring, database, network, "
+                        + "file system or mocking framework); test I/O in integration-tests")
+                .isEmpty();
+    }
+
+    @Test
+    void unitTests_areDeterministic() {
+        assertThat(violations(unitTestFiles(), NON_DETERMINISTIC))
+                .as("unit tests must give the same result on every run: use a fixed Clock (MutableClock) and "
+                        + "fixed ids instead of now(), sleeping or random values")
+                .isEmpty();
+    }
+
+    @Test
+    void unitTestClasses_mirrorTheProductionClassTheyTest() {
+        var problems = new ArrayList<String>();
+        for (var file : unitTestFiles()) {
+            var name = file.getFileName().toString().replace(".java", "");
+            var code = codeOnly(read(file));
+            if (!name.endsWith("Tests")) {
+                if (TEST_ANNOTATION.matcher(code).find()) {
+                    problems.add(file + ": test methods belong in a *Tests class");
+                }
+                continue;
+            }
+            var tested = file.resolveSibling(name.substring(0, name.length() - "Tests".length()) + ".java");
+            var production = Path.of(tested.toString().replace(sep("src", "test"), sep("src", "main")));
+            if (!Files.exists(production)) {
+                problems.add(file + ": no production class " + production);
+            }
+        }
+        assertThat(problems)
+                .as("one test class per production class, in the same module and package: "
+                        + "<module>/src/test/java/<package>/<Class>Tests.java")
+                .isEmpty();
+    }
+
+    @Test
+    void everyTest_assertsSomething() {
+        var problems = testMethods().stream()
+                .filter(test -> !ASSERTION.matcher(test.body()).find())
+                .map(test -> test.file() + ": " + test.name())
+                .toList();
+        assertThat(problems)
+                .as("a test without an assertion passes whatever the code does (assertThat, assertThatThrownBy)")
+                .isEmpty();
+    }
+
+    @Test
+    void everyTest_isNamedCondition_expectation() {
+        var problems = testMethods().stream()
+                .filter(test -> !TEST_NAME.matcher(test.name()).matches())
+                .map(test -> test.file() + ": " + test.name())
+                .toList();
+        assertThat(problems)
+                .as("test names say what is tested and what is expected, e.g. unknownId_returnsNotFound")
+                .isEmpty();
+    }
+
+    @Test
+    void noTest_isSkipped() {
+        assertThat(violations(allTestFiles(), SKIP))
+                .as("a skipped test checks nothing: fix it, or delete it with a human's approval")
+                .isEmpty();
+    }
+
+    @Test
+    void integrationTests_useTheRealDatabaseThroughIntegrationTest() {
+        var problems = new ArrayList<>(violations(testFiles(INTEGRATION_TESTS), FAKE_INFRASTRUCTURE));
+        for (var file : testFiles(INTEGRATION_TESTS)) {
+            var code = codeOnly(read(file));
+            if (file.getFileName().toString().endsWith("Tests.java") && !code.contains("@IntegrationTest")) {
+                problems.add(file + ": annotate the class with @IntegrationTest");
+            }
+        }
+        assertThat(problems)
+                .as("integration tests run the real app against PostgreSQL (Testcontainers) through "
+                        + "@IntegrationTest; H2 and mocked beans hide SQL, migration and wiring bugs")
+                .isEmpty();
+    }
+
+    private record TestMethod(Path file, String name, String body) {}
+
+    private static List<TestMethod> testMethods() {
+        var methods = new ArrayList<TestMethod>();
+        for (var file : allTestFiles()) {
+            var code = codeOnly(read(file));
+            var annotation = TEST_ANNOTATION.matcher(code);
+            while (annotation.find()) {
+                var signature = METHOD_NAME.matcher(code);
+                if (signature.find(annotation.end())) {
+                    methods.add(new TestMethod(
+                            file, Objects.requireNonNull(signature.group("name")), body(code, signature.end())));
+                }
+            }
+        }
+        return methods;
+    }
+
+    /** The { } block after the parameter list. */
+    private static String body(String code, int afterOpenParen) {
+        var open = code.indexOf('{', afterOpenParen);
+        if (open < 0) {
+            return "";
+        }
+        var depth = 0;
+        for (var i = open; i < code.length(); i++) {
+            depth += code.charAt(i) == '{' ? 1 : code.charAt(i) == '}' ? -1 : 0;
+            if (depth == 0) {
+                return code.substring(open, i + 1);
+            }
+        }
+        return code.substring(open);
+    }
+
+    private static List<String> violations(List<Path> files, Pattern pattern) {
+        var problems = new ArrayList<String>();
+        for (var file : files) {
+            var lines = codeOnly(read(file)).split("\n", -1);
+            for (var i = 0; i < lines.length; i++) {
+                if (pattern.matcher(lines[i]).find()) {
+                    problems.add(file + ":" + (i + 1) + ": " + lines[i].strip());
+                }
+            }
+        }
+        return problems;
+    }
+
+    /** Source with comments and string contents blanked out (keeps line numbers and imports). */
+    private static String codeOnly(String source) {
+        Matcher matcher = STRING_OR_COMMENT.matcher(source);
+        var result = new StringBuilder();
+        while (matcher.find()) {
+            matcher.appendReplacement(result, Matcher.quoteReplacement(matcher.group().replaceAll("[^\\n]", " ")));
+        }
+        matcher.appendTail(result);
+        return result.toString();
+    }
+
+    private static List<Path> unitTestFiles() {
+        return UNIT_TEST_MODULES.stream().flatMap(module -> testFiles(module).stream()).toList();
+    }
+
+    private static List<Path> allTestFiles() {
+        return Stream.concat(unitTestFiles().stream(), testFiles(INTEGRATION_TESTS).stream())
+                .toList();
+    }
+
+    private static List<Path> testFiles(String module) {
+        var root = Path.of(module, "src", "test", "java");
+        if (!Files.isDirectory(root)) {
+            return List.of();
+        }
+        try (var files = Files.walk(root)) {
+            return files.filter(path -> path.toString().endsWith(".java")).sorted().toList();
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String read(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    private static String sep(String first, String second) {
+        return first + java.io.File.separator + second;
+    }
+}
