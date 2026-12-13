@@ -191,14 +191,17 @@ class TestArchitectureTests {
         Matcher matcher = STRING_OR_COMMENT.matcher(source);
         var result = new StringBuilder();
         while (matcher.find()) {
-            matcher.appendReplacement(result, Matcher.quoteReplacement(matcher.group().replaceAll("[^\\n]", " ")));
+            matcher.appendReplacement(
+                    result, Matcher.quoteReplacement(matcher.group().replaceAll("[^\\n]", " ")));
         }
         matcher.appendTail(result);
         return result.toString();
     }
 
     private static List<Path> unitTestFiles() {
-        return UNIT_TEST_MODULES.stream().flatMap(module -> testFiles(module).stream()).toList();
+        return UNIT_TEST_MODULES.stream()
+                .flatMap(module -> testFiles(module).stream())
+                .toList();
     }
 
     private static List<Path> allTestFiles() {
@@ -212,7 +215,9 @@ class TestArchitectureTests {
             return List.of();
         }
         try (var files = Files.walk(root)) {
-            return files.filter(path -> path.toString().endsWith(".java")).sorted().toList();
+            return files.filter(path -> path.toString().endsWith(".java"))
+                    .sorted()
+                    .toList();
         } catch (IOException e) {
             throw new UncheckedIOException(e);
         }
