@@ -33,3 +33,18 @@ FLAKY_RUNS=5
 MAX_FIX_ATTEMPTS=3
 # Lines passed back to the agent from a failed gate.
 ERROR_PATTERN='error:|warning:|FAILED|went wrong|Exception|expected|Expecting|violation|BLOCKED'
+
+# --- Change review (docs/references/change-review.md): scripts/review-pack.sh, check-pr-description.sh ---
+# Test files in the review pack (shown as their own layer, described in "## Testing").
+REVIEW_TEST_PATTERN='/src/test/|^integration-tests/|^architecture-tests/'
+# Architecture layers top-down ("Name|regex" per line, first match wins); the rest is "Other".
+REVIEW_LAYERS='API: controllers, hosting|^api/
+Application: use cases|^application/
+Domain|^domain/
+Infrastructure: persistence, outbox|^infrastructure/
+Build, deploy, config|^(Dockerfile|compose\.yaml|settings\.gradle\.kts|build\.gradle\.kts|gradle\.properties)$'
+# Paths the reviewer must look at first whatever their size (grep -Ei); gate config and dependency manifests
+# are added automatically.
+RISK_PATTERN='auth|security|permission|polic|tenant|/db/migration/|persistence|outbox|application[^/]*\.ya?ml|docs/api/openapi\.json|Dockerfile|compose\.yaml'
+# Generated files left out of the review pack and the PR description check.
+REVIEW_EXCLUDE_PATTERN='gradle\.lockfile$'
