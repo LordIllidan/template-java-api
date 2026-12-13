@@ -12,6 +12,9 @@ just dev          # PostgreSQL in Docker + API on http://localhost:[[ http_port 
 Contract: `docs/api/openapi.json` (live: `/v3/api-docs`). Calls need a bearer token from the identity
 provider configured in `AUTH_ISSUER_URI` with the feature's scopes.
 
+After the first push, a repo admin runs `just protect` once: GitHub then blocks merges with red checks
+and pushes to main (docs/references/quality-gates.md, Enforcement).
+
 ## Quality
 
 `just check` runs what CI runs. See `AGENTS.md` and `docs/references/quality-gates.md`.
